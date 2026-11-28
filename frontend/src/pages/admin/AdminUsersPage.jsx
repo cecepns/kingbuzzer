@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import Pagination from '@/components/common/Pagination';
 import TableSkeleton from '@/components/common/TableSkeleton';
 import EmptyState from '@/components/common/EmptyState';
@@ -22,9 +23,12 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Trash2,
+  CheckSquare,
 } from 'lucide-react';
 
 export default function AdminUsersPage() {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
   const [roleFilter, setRoleFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
@@ -63,6 +67,13 @@ export default function AdminUsersPage() {
   const [confirmEditOpen, setConfirmEditOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
 
+  // Selection & Delete User States
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [deletingUser, setDeletingUser] = useState(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false);
+
   const debouncedSearch = useDebounce(searchTerm, 350);
 
   const fetchUsers = useCallback(async () => {
@@ -79,6 +90,7 @@ export default function AdminUsersPage() {
         setUsers(res.data);
         setTotalItems(res.pagination.total);
         setTotalPages(res.pagination.totalPages);
+        setSelectedIds([]);
       }
     } catch (err) {
       console.error('Fetch users error:', err);
@@ -244,6 +256,71 @@ export default function AdminUsersPage() {
     }
   };
 
+  const deletableUsers = users.filter((u) => Number(u.id) !== Number(currentUser?.id));
+
+  const toggleSelectAll = () => {
+    if (deletableUsers.length > 0 && selectedIds.length === deletableUsers.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(deletableUsers.map((u) => u.id));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    if (Number(id) === Number(currentUser?.id)) return;
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deletingUser) return;
+    setDeleteLoading(true);
+    try {
+      const res = await request.delete(API_ENDPOINTS.ADMIN.USERS.DELETE(deletingUser.id));
+      if (res.success) {
+        toast.success(res.message || 'Akun pengguna berhasil dihapus!');
+        setDeletingUser(null);
+        if (users.length === 1 && currentPage > 1) {
+          setCurrentPage((prev) => Math.max(1, prev - 1));
+        } else {
+          fetchUsers();
+        }
+      } else {
+        toast.error(res.message || 'Gagal menghapus pengguna.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Terjadi kesalahan saat menghapus pengguna.');
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const handleBulkDeleteUsers = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkDeleteLoading(true);
+    try {
+      const res = await request.post(API_ENDPOINTS.ADMIN.USERS.BULK_DELETE, {
+        ids: selectedIds,
+      });
+      if (res.success) {
+        toast.success(res.message || `${selectedIds.length} akun pengguna berhasil dihapus!`);
+        setBulkDeleteOpen(false);
+        const deletedAllOnPage = selectedIds.length >= users.length && currentPage > 1;
+        setSelectedIds([]);
+        if (deletedAllOnPage) {
+          setCurrentPage((prev) => Math.max(1, prev - 1));
+        } else {
+          fetchUsers();
+        }
+      } else {
+        toast.error(res.message || 'Gagal menghapus pengguna terpilih.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Terjadi kesalahan saat menghapus pengguna.');
+    } finally {
+      setBulkDeleteLoading(false);
+    }
+  };
+
   const inputClass =
     'w-full bg-white border-2 border-slate-900 text-slate-900 font-medium rounded-xl px-3.5 py-2.5 text-xs sm:text-sm focus:ring-2 focus:ring-violet-500 focus:outline-none placeholder:text-slate-400';
 
@@ -299,10 +376,29 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
+      {/* Bulk Selection Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-300 border-2 border-slate-900 shadow-[4px_4px_0px_0px_#0f172a] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-slate-900">
+            <CheckSquare className="w-4 h-4" />
+            <span>{selectedIds.length} pengguna dipilih</span>
+          </div>
+          <button
+            type="button"
+            disabled={bulkDeleteLoading}
+            onClick={() => setBulkDeleteOpen(true)}
+            className="neo-btn px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Hapus Terpilih ({selectedIds.length})</span>
+          </button>
+        </div>
+      )}
+
       {/* Users Table */}
       <div className="neo-card-static overflow-hidden">
         {loading ? (
-          <TableSkeleton rows={8} cols={7} />
+          <TableSkeleton rows={8} cols={8} />
         ) : users.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -315,6 +411,15 @@ export default function AdminUsersPage() {
               <table className="w-full text-left text-xs sm:text-sm text-slate-700">
                 <thead className="bg-amber-100 text-[11px] font-extrabold text-slate-900 uppercase tracking-wider border-b-2 border-slate-900">
                   <tr>
+                    <th className="py-3.5 px-3 w-10">
+                      <input
+                        type="checkbox"
+                        checked={deletableUsers.length > 0 && selectedIds.length === deletableUsers.length}
+                        onChange={toggleSelectAll}
+                        disabled={deletableUsers.length === 0}
+                        className="w-4 h-4 rounded border-2 border-slate-900 accent-violet-600 cursor-pointer disabled:opacity-40"
+                      />
+                    </th>
                     <th className="py-3.5 px-4 w-16">ID</th>
                     <th className="py-3.5 px-4">Pengguna</th>
                     <th className="py-3.5 px-4">Kontak</th>
@@ -325,8 +430,20 @@ export default function AdminUsersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-xs">
-                  {users.map((u) => (
+                  {users.map((u) => {
+                    const isSelf = Number(u.id) === Number(currentUser?.id);
+                    return (
                     <tr key={u.id} className="hover:bg-amber-50/50 transition-colors">
+                      <td className="py-3.5 px-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(u.id)}
+                          onChange={() => toggleSelectOne(u.id)}
+                          disabled={isSelf}
+                          title={isSelf ? 'Akun Anda sendiri tidak dapat dihapus' : 'Pilih pengguna'}
+                          className="w-4 h-4 rounded border-2 border-slate-900 accent-violet-600 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        />
+                      </td>
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-500">#{u.id}</td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="font-extrabold text-slate-900 block">{u.name}</span>
@@ -391,10 +508,20 @@ export default function AdminUsersPage() {
                           >
                             {u.status === 'active' ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingUser(u)}
+                            disabled={isSelf}
+                            className="p-1.5 rounded-lg border-2 border-slate-900 bg-white text-rose-700 hover:bg-rose-200 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                            title={isSelf ? 'Akun Anda sendiri tidak dapat dihapus' : 'Hapus Akun Pengguna'}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -701,6 +828,34 @@ export default function AdminUsersPage() {
         confirmText="Ya, Simpan"
         isDanger={false}
         isLoading={editSaving}
+      />
+
+      {/* Konfirmasi Hapus Satu Pengguna */}
+      <ConfirmModal
+        isOpen={!!deletingUser}
+        onClose={() => !deleteLoading && setDeletingUser(null)}
+        onConfirm={handleDeleteUser}
+        title="Konfirmasi Hapus Pengguna"
+        message={
+          deletingUser
+            ? `Apakah Anda yakin ingin menghapus akun @${deletingUser.username} (${deletingUser.name}) secara permanen? Seluruh riwayat pesanan, deposit, dan mutasi saldo akun ini juga akan terhapus.`
+            : ''
+        }
+        confirmText="Ya, Hapus Akun"
+        isDanger={true}
+        isLoading={deleteLoading}
+      />
+
+      {/* Konfirmasi Hapus Pengguna Massal */}
+      <ConfirmModal
+        isOpen={bulkDeleteOpen}
+        onClose={() => !bulkDeleteLoading && setBulkDeleteOpen(false)}
+        onConfirm={handleBulkDeleteUsers}
+        title={`Hapus ${selectedIds.length} Pengguna Terpilih`}
+        message={`Apakah Anda yakin ingin menghapus ${selectedIds.length} akun pengguna yang dipilih secara permanen? Seluruh riwayat pesanan, deposit, dan mutasi saldo akun tersebut juga akan terhapus.`}
+        confirmText={`Ya, Hapus (${selectedIds.length})`}
+        isDanger={true}
+        isLoading={bulkDeleteLoading}
       />
     </div>
   );

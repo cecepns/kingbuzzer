@@ -14,6 +14,8 @@ import {
   CreditCard,
   Search,
   FileImage,
+  Trash2,
+  CheckSquare,
 } from 'lucide-react';
 
 const UPLOAD_BASE_URL = (import.meta.env.VITE_API_URL || 'https://api.kingcreativestudio.my.id/kingbuzzer/api').replace(/\/api\/?$/, '');
@@ -42,6 +44,13 @@ export default function AdminDepositsPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectLoading, setRejectLoading] = useState(false);
 
+  // Selection & Delete Deposit States
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [deletingDeposit, setDeletingDeposit] = useState(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false);
+
   const debouncedSearch = useDebounce(searchTerm, 350);
 
   const fetchDeposits = useCallback(async () => {
@@ -58,6 +67,7 @@ export default function AdminDepositsPage() {
         setDeposits(res.data);
         setTotalItems(res.pagination.total);
         setTotalPages(res.pagination.totalPages);
+        setSelectedIds([]);
       }
     } catch (err) {
       console.error('Fetch admin deposits error:', err);
@@ -117,6 +127,69 @@ export default function AdminDepositsPage() {
     }
   };
 
+  const toggleSelectAll = () => {
+    if (selectedIds.length === deposits.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(deposits.map((d) => d.id));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleDeleteDeposit = async () => {
+    if (!deletingDeposit) return;
+    setDeleteLoading(true);
+    try {
+      const res = await request.delete(API_ENDPOINTS.ADMIN.DEPOSITS.DELETE(deletingDeposit.id));
+      if (res.success) {
+        toast.success(res.message || 'Data deposit berhasil dihapus!');
+        setDeletingDeposit(null);
+        setSelectedDeposit(null);
+        if (deposits.length === 1 && currentPage > 1) {
+          setCurrentPage((prev) => Math.max(1, prev - 1));
+        } else {
+          fetchDeposits();
+        }
+      } else {
+        toast.error(res.message || 'Gagal menghapus deposit.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Terjadi kesalahan saat menghapus deposit.');
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const handleBulkDeleteDeposits = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkDeleteLoading(true);
+    try {
+      const res = await request.post(API_ENDPOINTS.ADMIN.DEPOSITS.BULK_DELETE, {
+        ids: selectedIds,
+      });
+      if (res.success) {
+        toast.success(res.message || `${selectedIds.length} deposit berhasil dihapus!`);
+        setBulkDeleteOpen(false);
+        const deletedAllOnPage = selectedIds.length >= deposits.length && currentPage > 1;
+        setSelectedIds([]);
+        if (deletedAllOnPage) {
+          setCurrentPage((prev) => Math.max(1, prev - 1));
+        } else {
+          fetchDeposits();
+        }
+      } else {
+        toast.error(res.message || 'Gagal menghapus deposit terpilih.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Terjadi kesalahan saat menghapus deposit.');
+    } finally {
+      setBulkDeleteLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in-up">
       {/* Title */}
@@ -168,10 +241,29 @@ export default function AdminDepositsPage() {
         </div>
       </div>
 
+      {/* Bulk Selection Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-300 border-2 border-slate-900 shadow-[4px_4px_0px_0px_#0f172a] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-slate-900">
+            <CheckSquare className="w-4 h-4" />
+            <span>{selectedIds.length} deposit dipilih</span>
+          </div>
+          <button
+            type="button"
+            disabled={bulkDeleteLoading}
+            onClick={() => setBulkDeleteOpen(true)}
+            className="neo-btn px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Hapus Terpilih ({selectedIds.length})</span>
+          </button>
+        </div>
+      )}
+
       {/* Deposits Table */}
       <div className="neo-card-static overflow-hidden">
         {loading ? (
-          <TableSkeleton rows={8} cols={7} />
+          <TableSkeleton rows={8} cols={9} />
         ) : deposits.length === 0 ? (
           <EmptyState
             icon={CreditCard}
@@ -184,6 +276,14 @@ export default function AdminDepositsPage() {
               <table className="w-full text-left text-xs sm:text-sm text-slate-700">
                 <thead className="bg-amber-100 text-[11px] font-extrabold text-slate-900 uppercase tracking-wider border-b-2 border-slate-900">
                   <tr>
+                    <th className="py-3.5 px-3 w-10">
+                      <input
+                        type="checkbox"
+                        checked={deposits.length > 0 && selectedIds.length === deposits.length}
+                        onChange={toggleSelectAll}
+                        className="w-4 h-4 rounded border-2 border-slate-900 accent-violet-600 cursor-pointer"
+                      />
+                    </th>
                     <th className="py-3.5 px-4 w-28">Kode Tiket</th>
                     <th className="py-3.5 px-4 w-32">Pengguna</th>
                     <th className="py-3.5 px-4 w-28">Nominal</th>
@@ -197,6 +297,14 @@ export default function AdminDepositsPage() {
                 <tbody className="divide-y divide-slate-200 text-xs">
                   {deposits.map((dep) => (
                     <tr key={dep.id} className="hover:bg-amber-50/50 transition-colors">
+                      <td className="py-3.5 px-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(dep.id)}
+                          onChange={() => toggleSelectOne(dep.id)}
+                          className="w-4 h-4 rounded border-2 border-slate-900 accent-violet-600 cursor-pointer"
+                        />
+                      </td>
                       <td className="py-3.5 px-4 font-mono font-extrabold text-violet-700 whitespace-nowrap">
                         {dep.deposit_code}
                       </td>
@@ -231,34 +339,42 @@ export default function AdminDepositsPage() {
                         <StatusBadge status={dep.status} />
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        {dep.status === 'pending' ? (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setApprovingDeposit(dep);
-                                setApproveModalOpen(true);
-                              }}
-                              className="neo-btn px-2.5 py-1 text-xs font-extrabold rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white cursor-pointer"
-                              title="Setujui Deposit"
-                            >
-                              Setujui
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRejectingId(dep.id);
-                                setRejectModalOpen(true);
-                              }}
-                              className="neo-btn px-2.5 py-1 text-xs font-extrabold rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
-                              title="Tolak Deposit"
-                            >
-                              Tolak
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 font-bold text-xs">Selesai</span>
-                        )}
+                        <div className="flex items-center justify-end gap-1.5">
+                          {dep.status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setApprovingDeposit(dep);
+                                  setApproveModalOpen(true);
+                                }}
+                                className="neo-btn px-2.5 py-1 text-xs font-extrabold rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white cursor-pointer"
+                                title="Setujui Deposit"
+                              >
+                                Setujui
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectingId(dep.id);
+                                  setRejectModalOpen(true);
+                                }}
+                                className="neo-btn px-2.5 py-1 text-xs font-extrabold rounded-lg bg-amber-300 hover:bg-amber-400 text-slate-900 cursor-pointer"
+                                title="Tolak Deposit"
+                              >
+                                Tolak
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeletingDeposit(dep)}
+                            className="p-1.5 text-rose-700 bg-white border-2 border-slate-900 rounded-lg hover:bg-rose-200 transition-colors cursor-pointer"
+                            title="Hapus Data Deposit"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -429,6 +545,34 @@ export default function AdminDepositsPage() {
           </form>
         </Modal>
       )}
+
+      {/* Konfirmasi Hapus Satu Deposit */}
+      <ConfirmModal
+        isOpen={!!deletingDeposit}
+        onClose={() => !deleteLoading && setDeletingDeposit(null)}
+        onConfirm={handleDeleteDeposit}
+        title="Konfirmasi Hapus Deposit"
+        message={
+          deletingDeposit
+            ? `Apakah Anda yakin ingin menghapus tiket deposit ${deletingDeposit.deposit_code} (@${deletingDeposit.username}) secara permanen? Saldo akun pengguna tidak akan berubah.`
+            : ''
+        }
+        confirmText="Ya, Hapus Deposit"
+        isDanger={true}
+        isLoading={deleteLoading}
+      />
+
+      {/* Konfirmasi Hapus Deposit Massal */}
+      <ConfirmModal
+        isOpen={bulkDeleteOpen}
+        onClose={() => !bulkDeleteLoading && setBulkDeleteOpen(false)}
+        onConfirm={handleBulkDeleteDeposits}
+        title={`Hapus ${selectedIds.length} Deposit Terpilih`}
+        message={`Apakah Anda yakin ingin menghapus ${selectedIds.length} data deposit yang dipilih secara permanen? Saldo akun pengguna tidak akan berubah.`}
+        confirmText={`Ya, Hapus (${selectedIds.length})`}
+        isDanger={true}
+        isLoading={bulkDeleteLoading}
+      />
     </div>
   );
 }

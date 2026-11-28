@@ -33,6 +33,7 @@ export default function NewOrderPage() {
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [activeOrders, setActiveOrders] = useState([]);
 
   const [searchParams] = useSearchParams();
   const preSelectedServiceId = searchParams.get('service_id');
@@ -70,6 +71,13 @@ export default function NewOrderPage() {
           setSelectedServiceId(match.id);
           setSelectedService(match);
         }
+      }
+
+      const ordersRes = await request.get(API_ENDPOINTS.USER.ORDERS.LIST, { limit: 100 });
+      if (ordersRes.success && Array.isArray(ordersRes.data)) {
+        setActiveOrders(
+          ordersRes.data.filter((o) => ['Pending', 'Processing', 'In Progress'].includes(o.status))
+        );
       }
     } catch (err) {
       console.error('Load initial order error:', err);
@@ -124,15 +132,32 @@ export default function NewOrderPage() {
     (igFollowersText.includes('instagram') || /\big\b/.test(igFollowersText)) &&
     igFollowersText.includes('follower');
 
+  const normalizeTarget = (raw) => String(raw || '').trim().toLowerCase().replace(/\/+$/, '');
+  const activeDuplicateOrder =
+    selectedService && targetLink.trim()
+      ? activeOrders.find(
+          (o) =>
+            Number(o.service_id) === Number(selectedService.id) &&
+            normalizeTarget(o.target_link) === normalizeTarget(targetLink)
+        )
+      : null;
+
   const isValid =
     selectedService &&
     targetLink.trim().length > 0 &&
     numQty >= (selectedService?.min_quantity || 1) &&
     numQty <= (selectedService?.max_quantity || 1000000) &&
-    !isInsufficient;
+    !isInsufficient &&
+    !activeDuplicateOrder;
 
   const handleOpenConfirm = (e) => {
     e.preventDefault();
+    if (activeDuplicateOrder) {
+      toast.error(
+        `Pesanan ${activeDuplicateOrder.order_code} untuk layanan dan target link ini masih berstatus ${activeDuplicateOrder.status}.`
+      );
+      return;
+    }
     if (!isValid) return;
     setConfirmModalOpen(true);
   };
@@ -345,6 +370,20 @@ export default function NewOrderPage() {
               <p className="text-[11px] text-slate-500 font-medium mt-1">
                 Pastikan akun/postingan bersifat PUBLIK (tidak diprivate).
               </p>
+              {activeDuplicateOrder && (
+                <div className="mt-2.5 p-3 rounded-xl bg-rose-50 border-2 border-rose-600 text-rose-900 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold leading-relaxed">
+                      Pesanan <span className="font-mono font-black">{activeDuplicateOrder.order_code}</span> dengan layanan dan target link yang sama masih berstatus{' '}
+                      <span className="font-black">{activeDuplicateOrder.status}</span>. Tunggu hingga selesai sebelum order ulang.
+                    </p>
+                    <Link to="/dashboard/orders" className="inline-block font-extrabold text-rose-700 underline">
+                      Cek Status di Riwayat Pesanan →
+                    </Link>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>

@@ -52,12 +52,16 @@ export const API_ENDPOINTS = {
       LIST: "/admin/deposits",
       APPROVE: (id) => `/admin/deposits/${id}/approve`,
       REJECT: (id) => `/admin/deposits/${id}/reject`,
+      DELETE: (id) => `/admin/deposits/${id}`,
+      BULK_DELETE: "/admin/deposits/bulk-delete",
     },
     USERS: {
       LIST: "/admin/users",
       UPDATE: (id) => `/admin/users/${id}`,
       ADJUST_BALANCE: (id) => `/admin/users/${id}/balance`,
       UPDATE_STATUS: (id) => `/admin/users/${id}/status`,
+      DELETE: (id) => `/admin/users/${id}`,
+      BULK_DELETE: "/admin/users/bulk-delete",
     },
     SETTINGS: {
       GET: "/admin/settings",

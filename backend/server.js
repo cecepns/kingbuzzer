@@ -318,6 +318,10 @@ async function callJapApi(action, params = {}, timeoutMs = 30000) {
 const ORDER_ACTIVE_STATUSES = new Set(['Pending', 'Processing', 'In Progress']);
 const ORDER_STATUS_COOLDOWN_SEC = 60;
 
+function normalizeTargetLink(raw) {
+  return String(raw || '').trim().toLowerCase().replace(/\/+$/, '');
+}
+
 function mapJapStatus(provStatus) {
   const raw = String(provStatus || '').trim();
   const lower = raw.toLowerCase();
@@ -1178,6 +1182,25 @@ app.post('/api/orders', verifyToken, orderLimiter, async (req, res) => {
     if (userRows[0].status === 'suspended') {
       await conn.rollback();
       return res.status(403).json({ success: false, message: 'Akun Anda sedang ditangguhkan.' });
+    }
+
+    // Prevent ordering the same service + target link while an order is still active
+    const [activeSameService] = await conn.execute(
+      `SELECT id, order_code, target_link, status
+       FROM orders
+       WHERE user_id = ? AND service_id = ? AND status IN ('Pending', 'Processing', 'In Progress')`,
+      [req.user.id, service.id]
+    );
+    const normalizedTarget = normalizeTargetLink(cleanTarget);
+    const duplicateActive = activeSameService.find(
+      (o) => normalizeTargetLink(o.target_link) === normalizedTarget
+    );
+    if (duplicateActive) {
+      await conn.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Pesanan ${duplicateActive.order_code} untuk layanan dan target link ini masih berstatus ${duplicateActive.status}. Tunggu hingga pesanan selesai sebelum order ulang.`,
+      });
     }
 
     const currentBalance = Number(userRows[0].balance);
@@ -2506,6 +2529,81 @@ app.put('/api/admin/deposits/:id/reject', verifyAdmin, async (req, res) => {
   }
 });
 
+function removeProofFiles(filenames = []) {
+  for (const rawName of filenames) {
+    if (!rawName) continue;
+    const safeName = path.basename(String(rawName));
+    if (!safeName) continue;
+    const fullPath = path.join(uploadDirPath, safeName);
+    try {
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+      }
+    } catch (e) {
+      console.error('Failed to remove proof image:', safeName, e.message);
+    }
+  }
+}
+
+// Admin Delete Single Deposit
+app.delete('/api/admin/deposits/:id', verifyAdmin, async (req, res) => {
+  try {
+    const depId = Number(req.params.id);
+    if (!Number.isInteger(depId) || depId <= 0) {
+      return res.status(400).json({ success: false, message: 'ID deposit tidak valid.' });
+    }
+
+    const [rows] = await pool.execute('SELECT id, proof_image FROM deposits WHERE id = ?', [depId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data deposit tidak ditemukan.' });
+    }
+
+    await pool.execute('DELETE FROM deposits WHERE id = ?', [depId]);
+    removeProofFiles([rows[0].proof_image]);
+
+    res.json({ success: true, message: 'Data deposit berhasil dihapus!' });
+  } catch (err) {
+    console.error('Delete deposit error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menghapus data deposit.' });
+  }
+});
+
+// Admin Bulk Delete Deposits
+app.post('/api/admin/deposits/bulk-delete', verifyAdmin, async (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, message: 'Pilih minimal satu deposit untuk dihapus.' });
+    }
+
+    const cleanIds = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (cleanIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'ID deposit tidak valid.' });
+    }
+    if (cleanIds.length > 500) {
+      return res.status(400).json({ success: false, message: 'Maksimal 500 deposit dapat dihapus sekaligus.' });
+    }
+
+    const placeholders = cleanIds.map(() => '?').join(',');
+    const [rows] = await pool.execute(
+      `SELECT proof_image FROM deposits WHERE id IN (${placeholders}) AND proof_image IS NOT NULL`,
+      cleanIds
+    );
+    const [result] = await pool.execute(`DELETE FROM deposits WHERE id IN (${placeholders})`, cleanIds);
+
+    removeProofFiles(rows.map((r) => r.proof_image));
+
+    res.json({
+      success: true,
+      message: `${result.affectedRows || 0} data deposit berhasil dihapus!`,
+      deletedCount: result.affectedRows || 0,
+    });
+  } catch (err) {
+    console.error('Bulk delete deposits error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menghapus data deposit terpilih.' });
+  }
+});
+
 // Admin Users List
 app.get('/api/admin/users', verifyAdmin, async (req, res) => {
   try {
@@ -2744,6 +2842,74 @@ app.put('/api/admin/users/:id', verifyAdmin, async (req, res) => {
     }
     console.error('Admin update user error:', err);
     res.status(500).json({ success: false, message: 'Gagal memperbarui data pengguna.' });
+  }
+});
+
+// Admin Delete Single User (Cannot delete self; cascades orders, deposits & mutations)
+app.delete('/api/admin/users/:id', verifyAdmin, async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ success: false, message: 'ID pengguna tidak valid.' });
+    }
+    if (userId === Number(req.user.id)) {
+      return res.status(400).json({ success: false, message: 'Anda tidak dapat menghapus akun admin Anda sendiri.' });
+    }
+
+    const [rows] = await pool.execute('SELECT id FROM users WHERE id = ?', [userId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pengguna tidak ditemukan.' });
+    }
+
+    const [proofRows] = await pool.execute(
+      'SELECT proof_image FROM deposits WHERE user_id = ? AND proof_image IS NOT NULL',
+      [userId]
+    );
+    await pool.execute('DELETE FROM users WHERE id = ?', [userId]);
+    removeProofFiles(proofRows.map((r) => r.proof_image));
+
+    res.json({ success: true, message: 'Akun pengguna berhasil dihapus!' });
+  } catch (err) {
+    console.error('Delete user error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menghapus akun pengguna.' });
+  }
+});
+
+// Admin Bulk Delete Users (Excludes self; cascades orders, deposits & mutations)
+app.post('/api/admin/users/bulk-delete', verifyAdmin, async (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, message: 'Pilih minimal satu pengguna untuk dihapus.' });
+    }
+
+    const cleanIds = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (cleanIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'ID pengguna tidak valid.' });
+    }
+    if (cleanIds.includes(Number(req.user.id))) {
+      return res.status(400).json({ success: false, message: 'Anda tidak dapat menghapus akun admin Anda sendiri.' });
+    }
+    if (cleanIds.length > 500) {
+      return res.status(400).json({ success: false, message: 'Maksimal 500 pengguna dapat dihapus sekaligus.' });
+    }
+
+    const placeholders = cleanIds.map(() => '?').join(',');
+    const [proofRows] = await pool.execute(
+      `SELECT proof_image FROM deposits WHERE user_id IN (${placeholders}) AND proof_image IS NOT NULL`,
+      cleanIds
+    );
+    const [result] = await pool.execute(`DELETE FROM users WHERE id IN (${placeholders})`, cleanIds);
+    removeProofFiles(proofRows.map((r) => r.proof_image));
+
+    res.json({
+      success: true,
+      message: `${result.affectedRows || 0} akun pengguna berhasil dihapus!`,
+      deletedCount: result.affectedRows || 0,
+    });
+  } catch (err) {
+    console.error('Bulk delete users error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menghapus pengguna terpilih.' });
   }
 });
 
