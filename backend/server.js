@@ -7,7 +7,6 @@ const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const axios = require('axios');
 
 dotenv.config();
 
@@ -268,6 +267,30 @@ function calculateSellingRateIdr(rateUsd, customRateIdr, customMarkupPercent, us
   return Math.ceil(baseRateIdr * (1 + markup / 100));
 }
 
+// Shared JAP HTTP POST helper using native Node.js fetch
+async function postJapForm(apiUrl, formData, timeoutMs = 30000) {
+  const response = await fetch(apiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: formData.toString(),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  const rawText = await response.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    throw new Error(`Respon provider bukan JSON valid (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.error ? String(data.error) : `HTTP ${response.status} dari provider.`);
+  }
+
+  return data;
+}
+
 // JAP Provider API Caller
 async function callJapApi(action, params = {}, timeoutMs = 30000) {
   const apiUrl = await getSetting('jap_api_url', 'https://justanotherpanel.com/api/v2');
@@ -289,12 +312,7 @@ async function callJapApi(action, params = {}, timeoutMs = 30000) {
     }
   }
 
-  const response = await axios.post(apiUrl, formData.toString(), {
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    timeout: timeoutMs,
-  });
-
-  return response.data;
+  return postJapForm(apiUrl, formData, timeoutMs);
 }
 
 const ORDER_ACTIVE_STATUSES = new Set(['Pending', 'Processing', 'In Progress']);
@@ -2861,23 +2879,20 @@ app.post('/api/admin/settings/test-jap', verifyAdmin, async (req, res) => {
     formData.append('key', key);
     formData.append('action', 'balance');
 
-    const response = await axios.post(url, formData.toString(), {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 15000,
-    });
+    const data = await postJapForm(url, formData, 15000);
 
-    if (response.data && response.data.balance !== undefined) {
+    if (data && data.balance !== undefined) {
       return res.json({
         success: true,
         message: 'Koneksi ke JAP berhasil terhubung!',
-        balance: response.data.balance,
-        currency: response.data.currency || 'USD',
+        balance: data.balance,
+        currency: data.currency || 'USD',
       });
     }
 
     res.status(400).json({
       success: false,
-      message: 'Koneksi gagal atau API Key salah: ' + sanitizeProviderError(JSON.stringify(response.data)),
+      message: 'Koneksi gagal atau API Key salah: ' + sanitizeProviderError(JSON.stringify(data)),
     });
   } catch (err) {
     const safeErr = sanitizeProviderError(err.message);
