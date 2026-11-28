@@ -14,6 +14,7 @@ import {
   Link2,
   Hash,
   AlertCircle,
+  AlertTriangle,
   Sparkles,
   HelpCircle,
   PlusCircle,
@@ -117,6 +118,11 @@ export default function NewOrderPage() {
   const userBalance = Number(user?.balance || 0);
   const remainingBalance = userBalance - totalPrice;
   const isInsufficient = totalPrice > userBalance;
+
+  const igFollowersText = `${selectedService?.category || selectedCategory || ''} ${selectedService?.name || ''}`.toLowerCase();
+  const isInstagramFollowers =
+    (igFollowersText.includes('instagram') || /\big\b/.test(igFollowersText)) &&
+    igFollowersText.includes('follower');
 
   const isValid =
     selectedService &&
@@ -307,6 +313,22 @@ export default function NewOrderPage() {
               </div>
             )}
 
+            {isInstagramFollowers && (
+              <div className="p-4 rounded-xl bg-rose-50 border-2 border-rose-600 shadow-[3px_3px_0px_0px_#e11d48] text-rose-950 space-y-2">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="text-xs leading-relaxed space-y-1.5">
+                    <p className="font-extrabold text-rose-900">
+                      Pembelian followers Instagram wajib melakukan setting ini di pengaturan sebelum order.
+                    </p>
+                    <p className="font-bold text-rose-800">
+                      Langkah: buka Setting &gt; Ikuti dan undang teman &gt; Laporkan untuk ditinjau (WAJIB DINONAKTIFKAN / FLAG).
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-extrabold text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                 <Link2 className="w-4 h-4 text-violet-700" />
@@ -470,6 +492,21 @@ export default function NewOrderPage() {
                 </div>
               </div>
             </div>
+
+            {isInstagramFollowers && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-600 text-rose-950 text-xs leading-relaxed space-y-1">
+                <p className="font-extrabold text-rose-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Wajib Setting Sebelum Order:</span>
+                </p>
+                <p className="font-semibold text-rose-900">
+                  Pembelian followers Instagram wajib melakukan setting ini di pengaturan sebelum order.
+                </p>
+                <p className="font-bold text-rose-800">
+                  Langkah: buka Setting &gt; Ikuti dan undang teman &gt; Laporkan untuk ditinjau (WAJIB DINONAKTIFKAN / FLAG).
+                </p>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t-2 border-slate-100">
               <button
