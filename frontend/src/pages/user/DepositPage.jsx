@@ -21,7 +21,7 @@ import {
   FileImage,
 } from 'lucide-react';
 
-const UPLOAD_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '');
+const UPLOAD_BASE_URL = (import.meta.env.VITE_API_URL || 'https://api.kingcreativestudio.my.id/kingbuzzer/api').replace(/\/api\/?$/, '');
 
 export default function DepositPage() {
   const { user, refreshProfile } = useAuth();
@@ -234,11 +234,10 @@ export default function DepositPage() {
                     key={q}
                     type="button"
                     onClick={() => setAmount(String(q))}
-                    className={`py-2 px-1 text-center text-xs font-extrabold rounded-xl transition-all border-2 border-slate-900 cursor-pointer ${
-                      amount === String(q)
+                    className={`py-2 px-1 text-center text-xs font-extrabold rounded-xl transition-all border-2 border-slate-900 cursor-pointer ${amount === String(q)
                         ? 'bg-violet-600 text-white shadow-[2px_2px_0px_0px_#0f172a]'
                         : 'bg-white text-slate-800 hover:bg-amber-100'
-                    }`}
+                      }`}
                   >
                     {formatNumber(q)}
                   </button>
@@ -294,11 +293,10 @@ export default function DepositPage() {
                         key={`${b.bank}-${idx}`}
                         type="button"
                         onClick={() => setSelectedMethod(b.bank)}
-                        className={`p-3.5 rounded-xl border-2 border-slate-900 transition-all cursor-pointer flex flex-col justify-between text-left ${
-                          active
+                        className={`p-3.5 rounded-xl border-2 border-slate-900 transition-all cursor-pointer flex flex-col justify-between text-left ${active
                             ? 'bg-amber-300 shadow-[3px_3px_0px_0px_#0f172a]'
                             : 'bg-white hover:bg-amber-50'
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-2 w-full mb-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -308,9 +306,8 @@ export default function DepositPage() {
                             </span>
                           </div>
                           <span
-                            className={`text-[10px] font-black px-2 py-0.5 rounded border border-slate-900 shrink-0 ${
-                              active ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700'
-                            }`}
+                            className={`text-[10px] font-black px-2 py-0.5 rounded border border-slate-900 shrink-0 ${active ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700'
+                              }`}
                           >
                             {b.type || 'Transfer'}
                           </span>

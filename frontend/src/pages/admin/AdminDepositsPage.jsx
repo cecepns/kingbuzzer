@@ -16,7 +16,7 @@ import {
   FileImage,
 } from 'lucide-react';
 
-const UPLOAD_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '');
+const UPLOAD_BASE_URL = (import.meta.env.VITE_API_URL || 'https://api.kingcreativestudio.my.id/kingbuzzer/api').replace(/\/api\/?$/, '');
 
 export default function AdminDepositsPage() {
   const [deposits, setDeposits] = useState([]);
@@ -142,11 +142,10 @@ export default function AdminDepositsPage() {
                   setStatusFilter(st);
                   setCurrentPage(1);
                 }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider border-2 whitespace-nowrap transition-all cursor-pointer ${
-                  active
+                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider border-2 whitespace-nowrap transition-all cursor-pointer ${active
                     ? 'bg-violet-600 text-white border-slate-900 shadow-[2px_2px_0px_0px_#0f172a]'
                     : 'bg-white text-slate-700 border-slate-900 hover:bg-amber-100'
-                }`}
+                  }`}
               >
                 {st === 'All' ? 'Semua Deposit' : st}
               </button>
